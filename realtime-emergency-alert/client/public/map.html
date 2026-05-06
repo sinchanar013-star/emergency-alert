@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Emergency Map - Live Incident Tracker</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        #map {
+            height: 500px;
+            border-radius: 15px;
+            margin: 20px 0;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+        }
+        .map-container {
+            position: relative;
+        }
+        .locate-btn {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            z-index: 1000;
+            background: white;
+            border: none;
+            padding: 10px 15px;
+            border-radius: 5px;
+            cursor: pointer;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+        .user-location {
+            background: #2196F3;
+            color: white;
+            padding: 5px 10px;
+            border-radius: 20px;
+            font-size: 12px;
+        }
+        .legend {
+            background: white;
+            padding: 10px;
+            border-radius: 5px;
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            z-index: 1000;
+            font-size: 12px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+        .legend span {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            margin-right: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div class="logo">
+                <h1>🗺️ Live Emergency Map</h1>
+                <span class="badge">Real-time Tracker</span>
+            </div>
+            <div class="connection-status">
+                <span class="status-dot"></span>
+                <span id="connection-text">Connected</span>
+                <span id="user-location-status" class="user-location" style="margin-left: 10px;">📍 Getting location...</span>
+            </div>
+        </header>
+        
+        <div class="map-container">
+            <div id="map"></div>
+            <button class="locate-btn" onclick="centerOnUser()">📍 Center on My Location</button>
+            <div class="legend">
+                <strong>Legend:</strong><br>
+                <span style="background: #f44336;"></span> Critical Emergency<br>
+                <span style="background: #ff9800;"></span> High Risk<br>
+                <span style="background: #ffc107;"></span> Medium Risk<br>
+                <span style="background: #4caf50;"></span> Low Risk<br>
+                <span style="background: #2196F3;"></span> Your Location<br>
+                <span style="background: #9c27b0;"></span> Emergency Responder
+            </div>
+        </div>
+        
+        <div class="stats-bar">
+            <div class="stat">
+                <span class="stat-value" id="emergency-count">0</span>
+                <span class="stat-label">Active Emergencies</span>
+            </div>
+            <div class="stat">
+                <span class="stat-value" id="nearby-count">0</span>
+                <span class="stat-label">Near You (<5km)</span>
+            </div>
+            <div class="stat">
+                <span class="stat-value" id="responder-count">0</span>
+                <span class="stat-label">Active Responders</span>
+            </div>
+        </div>
+        
+        <div id="emergency-list" class="emergency-feed" style="max-height: 400px; overflow-y: auto;">
+            <div class="loading">Loading emergencies...</div>
+        </div>
+    </div>
+    
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        let map;
+        let userMarker;
+        let userLocation = null;
+        let emergencyMarkers = {};
+        let responderMarkers = {};
+        let currentEmergencies = [];
+        
+        // Initialize map
+        function initMap() {
+            map = L.map('map').setView([20.5937, 78.9629], 5); // Centered on India
+            
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '© OpenStreetMap contributors'
+            }).addTo(map);
+        }
+        
+        // Get user's current location
+        function getUserLocation() {
+            if ("geolocation" in navigator) {
+                navigator.geolocation.watchPosition(
+                    (position) => {
+                        userLocation = {
+                            lat: position.coords.latitude,
+                            lng: position.coords.longitude
+                        };
+                        
+                        document.getElementById('user-location-status').innerHTML = '📍 Location active';
+                        
+                        if (userMarker) {
+                            userMarker.setLatLng([userLocation.lat, userLocation.lng]);
+                        } else {
+                            const customIcon = L.divIcon({
+                                html: '<div style="background: #2196F3; width: 16px; height: 16px; border-radius: 50%; border: 2px solid white; box-shadow: 0 0 10px #2196F3;"></div>',
+                                iconSize: [20, 20],
+                                className: 'custom-div-icon'
+                            });
+                            userMarker = L.marker([userLocation.lat, userLocation.lng], { icon: customIcon })
+                                .addTo(map)
+                                .bindPopup('<b>You are here</b>')
+                                .openPopup();
+                        }
+                        
+                        // Calculate nearby emergencies
+                        updateNearbyCount();
+                    },
+                    (error) => {
+                        console.error('Geolocation error:', error);
+                        document.getElementById('user-location-status').innerHTML = '📍 Location off';
+                    },
+                    {
+                        enableHighAccuracy: true,
+                        maximumAge: 30000,
+                        timeout: 27000
+                    }
+                );
+            }
+        }
+        
+        // Calculate distance between two points (Haversine formula)
+        function calculateDistance(lat1, lon1, lat2, lon2) {
+            const R = 6371; // Earth's radius in km
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                      Math.sin(dLon/2) * Math.sin(dLon/2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+            return R * c;
+        }
+        
+        // Update count of emergencies near user
+        function updateNearbyCount() {
+            if (!userLocation) return;
+            
+            const nearby = currentEmergencies.filter(emergency => {
+                if (emergency.latitude && emergency.longitude) {
+                    const distance = calculateDistance(
+                        userLocation.lat, userLocation.lng,
+                        emergency.latitude, emergency.longitude
+                    );
+                    return distance < 5; // Within 5km
+                }
+                return false;
+            });
+            
+            document.getElementById('nearby-count').textContent = nearby.length;
+        }
+        
+        // Get color based on severity
+        function getSeverityColor(severity) {
+            const colors = {
+                'critical': '#f44336',
+                'high': '#ff9800',
+                'medium': '#ffc107',
+                'low': '#4caf50'
+            };
+            return colors[severity] || '#999';
+        }
+        
+        // Add emergency marker to map
+        function addEmergencyMarker(emergency) {
+            if (!emergency.latitude || !emergency.longitude) return;
+            
+            const color = getSeverityColor(emergency.severity);
+            const customIcon = L.divIcon({
+                html: `<div style="background: ${color}; width: 24px; height: 24px; border-radius: 50%; border: 3px solid white; box-shadow: 0 0 10px ${color}; display: flex; align-items: center; justify-content: center; font-weight: bold;">!</div>`,
+                iconSize: [30, 30],
+                className: 'emergency-marker'
+            });
+            
+            const marker = L.marker([emergency.latitude, emergency.longitude], { icon: customIcon })
+                .addTo(map)
+                .bindPopup(`
+                    <b>🚨 ${emergency.title}</b><br>
+                    ${emergency.description}<br>
+                    <b>Severity:</b> ${emergency.severity.toUpperCase()}<br>
+                    <b>Location:</b> ${emergency.location}<br>
+                    <b>Time:</b> ${new Date(emergency.timestamp).toLocaleString()}<br>
+                    <button onclick="showEmergencyDetails(${emergency.id})">View Details</button>
+                `);
+            
+            emergencyMarkers[emergency.id] = marker;
+        }
+        
+        // Add emergency to list
+        function addEmergencyToList(emergency) {
+            const feed = document.getElementById('emergency-list');
+            const loading = feed.querySelector('.loading');
+            if (loading) loading.remove();
+            
+            const severityText = {
+                'critical': '🔴 CRITICAL',
+                'high': '🟠 HIGH',
+                'medium': '🟡 MEDIUM',
+                'low': '🟢 LOW'
+            }[emergency.severity];
+            
+            const distanceText = (userLocation && emergency.latitude && emergency.longitude) 
+                ? `${calculateDistance(userLocation.lat, userLocation.lng, emergency.latitude, emergency.longitude).toFixed(1)} km away`
+                : 'Distance unknown';
+            
+            const emergencyCard = document.createElement('div');
+            emergencyCard.className = `emergency-card emergency-${emergency.severity}`;
+            emergencyCard.setAttribute('data-id', emergency.id);
+            emergencyCard.innerHTML = `
+                <div class="emergency-title">
+                    <span>🚨 ${emergency.title}</span>
+                    <span>${severityText}</span>
+                </div>
+                <div class="emergency-description">${emergency.description}</div>
+                <div class="emergency-meta">
+                    <span>📍 ${emergency.location}</span>
+                    <span>📏 ${distanceText}</span>
+                    <span>🕒 ${new Date(emergency.timestamp).toLocaleTimeString()}</span>
+                </div>
+                ${emergency.latitude && emergency.longitude ? 
+                    `<button onclick="zoomToEmergency(${emergency.latitude}, ${emergency.longitude})" style="margin-top: 10px; padding: 5px 10px; background: #667eea; color: white; border: none; border-radius: 5px; cursor: pointer;">📍 View on Map</button>` : 
+                    ''
+                }
+            `;
+            
+            feed.insertBefore(emergencyCard, feed.firstChild);
+        }
+        
+        // Zoom to emergency location
+        window.zoomToEmergency = function(lat, lng) {
+            map.setView([lat, lng], 15);
+        };
+        
+        // Show emergency details
+        window.showEmergencyDetails = function(id) {
+            const emergency = currentEmergencies.find(e => e.id === id);
+            if (emergency) {
+                alert(`Emergency: ${emergency.title}\n\nDescription: ${emergency.description}\n\nLocation: ${emergency.location}\n\nSeverity: ${emergency.severity}`);
+            }
+        };
+        
+        // Center map on user
+        window.centerOnUser = function() {
+            if (userLocation) {
+                map.setView([userLocation.lat, userLocation.lng], 15);
+            } else {
+                alert('Getting your location... Please enable location services.');
+                getUserLocation();
+            }
+        };
+        
+        // Socket event handlers
+        const socket = io();
+        
+        socket.on('connect', () => {
+            document.getElementById('connection-text').textContent = 'Connected';
+            document.getElementById('connection-text').style.color = '#4CAF50';
+        });
+        
+        socket.on('initial-emergencies', (emergencies) => {
+            currentEmergencies = emergencies;
+            document.getElementById('emergency-count').textContent = emergencies.length;
+            
+            // Clear existing markers
+            Object.values(emergencyMarkers).forEach(marker => marker.remove());
+            emergencyMarkers = {};
+            
+            // Clear feed
+            const feed = document.getElementById('emergency-list');
+            feed.innerHTML = '';
+            
+            if (emergencies.length === 0) {
+                feed.innerHTML = '<div class="no-data">✅ No active emergencies</div>';
+            } else {
+                emergencies.forEach(emergency => {
+                    addEmergencyToList(emergency);
+                    if (emergency.latitude && emergency.longitude) {
+                        addEmergencyMarker(emergency);
+                    }
+                });
+            }
+        });
+        
+        socket.on('emergency-alert', (emergency) => {
+            currentEmergencies.unshift(emergency);
+            document.getElementById('emergency-count').textContent = currentEmergencies.length;
+            addEmergencyToList(emergency);
+            if (emergency.latitude && emergency.longitude) {
+                addEmergencyMarker(emergency);
+            }
+            updateNearbyCount();
+            
+            // Play alert sound
+            const audio = new Audio('data:audio/wav;base64,U3RlYWx0aCBzb3VuZA==');
+            audio.play().catch(e => console.log('Audio error:', e));
+            
+            // Show notification
+            if (Notification.permission === 'granted') {
+                new Notification('🚨 New Emergency Alert', {
+                    body: `${emergency.title} at ${emergency.location}`,
+                    icon: 'https://cdn-icons-png.flaticon.com/512/148/148766.png'
+                });
+            }
+        });
+        
+        socket.on('emergency-resolved', (resolvedEmergency) => {
+            const index = currentEmergencies.findIndex(e => e.id === resolvedEmergency.id);
+            if (index !== -1) {
+                currentEmergencies.splice(index, 1);
+                document.getElementById('emergency-count').textContent = currentEmergencies.length;
+                
+                // Remove marker
+                if (emergencyMarkers[resolvedEmergency.id]) {
+                    emergencyMarkers[resolvedEmergency.id].remove();
+                    delete emergencyMarkers[resolvedEmergency.id];
+                }
+                
+                // Remove from list
+                const card = document.querySelector(`.emergency-card[data-id="${resolvedEmergency.id}"]`);
+                if (card) card.remove();
+                
+                updateNearbyCount();
+            }
+        });
+        
+        // Initialize everything
+        initMap();
+        getUserLocation();
+        
+        // Request notification permission
+        if (Notification.permission === 'default') {
+            Notification.requestPermission();
+        }
+    </script>
+</body>
+</html>

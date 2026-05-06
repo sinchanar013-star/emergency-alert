@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manage Emergency Contacts</title>
+    <link rel="stylesheet" href="/css/admin.css">
+    <style>
+        .contacts-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 30px;
+        }
+        .contact-list {
+            max-height: 500px;
+            overflow-y: auto;
+        }
+        .contact-card {
+            background: white;
+            border: 1px solid #e0e0e0;
+            border-radius: 10px;
+            padding: 15px;
+            margin-bottom: 10px;
+            transition: all 0.3s;
+        }
+        .contact-card:hover {
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .contact-name {
+            font-size: 1.1em;
+            font-weight: bold;
+            color: #333;
+        }
+        .contact-detail {
+            color: #666;
+            font-size: 0.9em;
+            margin: 5px 0;
+        }
+        .delete-btn {
+            background: #f44336;
+            color: white;
+            border: none;
+            padding: 5px 10px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+        .edit-btn {
+            background: #ff9800;
+            color: white;
+            border: none;
+            padding: 5px 10px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        .form-group {
+            margin-bottom: 15px;
+        }
+        .form-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+        .form-group input {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+        .add-btn {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            width: 100%;
+            font-size: 16px;
+        }
+        .warning {
+            background: #fff3e0;
+            border-left: 4px solid #ff9800;
+            padding: 15px;
+            margin-bottom: 20px;
+            border-radius: 5px;
+        }
+        @media (max-width: 768px) {
+            .contacts-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container admin-container">
+        <header>
+            <h1>📞 Emergency Contacts</h1>
+            <div class="admin-badge">Who will receive alerts?</div>
+        </header>
+        
+        <div class="warning">
+            ⚠️ <strong>Important:</strong> Emergency alerts will be sent to ALL contacts listed below via Email & SMS.
+            Make sure you have permission to add these contacts.
+        </div>
+        
+        <div class="contacts-grid">
+            <!-- Add Contact Form -->
+            <div class="card">
+                <h2>➕ Add New Emergency Contact</h2>
+                <form id="add-contact-form">
+                    <div class="form-group">
+                        <label>Full Name *</label>
+                        <input type="text" id="contact-name" placeholder="e.g., John Doe" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Email Address *</label>
+                        <input type="email" id="contact-email" placeholder="john@example.com" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Phone Number (with country code) *</label>
+                        <input type="tel" id="contact-phone" placeholder="+911234567890" required>
+                        <small>Format: +[country code][number] (e.g., +911234567890)</small>
+                    </div>
+                    <button type="submit" class="add-btn">➕ Add Emergency Contact</button>
+                </form>
+            </div>
+            
+            <!-- Contacts List -->
+            <div class="card">
+                <h2>📋 Your Emergency Contacts</h2>
+                <div id="contacts-list" class="contact-list">
+                    <p class="no-data">Loading contacts...</p>
+                </div>
+            </div>
+        </div>
+        
+        <div class="card" style="margin-top: 20px;">
+            <h2>📢 Test Alert System</h2>
+            <p>Send a test alert to all your emergency contacts to verify everything works</p>
+            <button onclick="sendTestAlert()" class="btn-emergency" style="background: #2196F3;">Send Test Alert to All Contacts</button>
+            <div id="test-result" style="margin-top: 10px;"></div>
+        </div>
+    </div>
+    
+    <script>
+        // Load contacts from server
+        async function loadContacts() {
+            try {
+                const response = await fetch('/api/contacts');
+                const contacts = await response.json();
+                
+                const contactsList = document.getElementById('contacts-list');
+                if (contacts.length === 0) {
+                    contactsList.innerHTML = '<p class="no-data">No emergency contacts added yet.<br>Add your family and friends above!</p>';
+                } else {
+                    contactsList.innerHTML = contacts.map((contact, index) => `
+                        <div class="contact-card">
+                            <div class="contact-name">👤 ${contact.name}</div>
+                            <div class="contact-detail">📧 ${contact.email}</div>
+                            <div class="contact-detail">📱 ${contact.phone}</div>
+                            <button class="edit-btn" onclick="editContact(${index})">✏️ Edit</button>
+                            <button class="delete-btn" onclick="deleteContact(${index})">🗑️ Delete</button>
+                        </div>
+                    `).join('');
+                }
+            } catch (error) {
+                console.error('Error loading contacts:', error);
+            }
+        }
+        
+        // Add new contact
+        document.getElementById('add-contact-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const name = document.getElementById('contact-name').value;
+            const email = document.getElementById('contact-email').value;
+            const phone = document.getElementById('contact-phone').value;
+            
+            if (!name || !email || !phone) {
+                alert('Please fill all fields');
+                return;
+            }
+            
+            if (!phone.match(/^\+[0-9]{10,15}$/)) {
+                alert('Phone number must start with + and country code (e.g., +911234567890)');
+                return;
+            }
+            
+            try {
+                const response = await fetch('/api/contacts', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name, email, phone })
+                });
+                
+                if (response.ok) {
+                    alert('✅ Contact added successfully!');
+                    document.getElementById('add-contact-form').reset();
+                    loadContacts();
+                } else {
+                    alert('Failed to add contact');
+                }
+            } catch (error) {
+                alert('Error adding contact');
+            }
+        });
+        
+        // Delete contact
+        window.deleteContact = async (index) => {
+            if (confirm('Are you sure you want to remove this emergency contact?')) {
+                try {
+                    const response = await fetch(`/api/contacts/${index}`, {
+                        method: 'DELETE'
+                    });
+                    
+                    if (response.ok) {
+                        alert('Contact removed');
+                        loadContacts();
+                    } else {
+                        alert('Failed to remove contact');
+                    }
+                } catch (error) {
+                    alert('Error removing contact');
+                }
+            }
+        };
+        
+        // Edit contact
+        window.editContact = (index) => {
+            // Implement edit functionality
+            alert('Edit feature - You can delete and re-add to update');
+        };
+        
+        // Send test alert
+        window.sendTestAlert = async () => {
+            const resultDiv = document.getElementById('test-result');
+            resultDiv.innerHTML = '<p style="color: blue;">📤 Sending test alerts to all contacts...</p>';
+            
+            try {
+                const response = await fetch('/api/test/alert-contacts', {
+                    method: 'POST'
+                });
+                const result = await response.json();
+                
+                if (result.success) {
+                    resultDiv.innerHTML = `
+                        <div style="background: #e8f5e9; padding: 15px; border-radius: 5px;">
+                            <strong>✅ Test alerts sent!</strong><br>
+                            📧 Emails sent: ${result.results.emails.sent}/${result.results.total}<br>
+                            📱 SMS sent: ${result.results.sms.sent}/${result.results.total}<br>
+                            ${result.results.sms.simulated ? '⚠️ SMS simulation mode (configure Twilio for real SMS)' : ''}
+                        </div>
+                    `;
+                } else {
+                    resultDiv.innerHTML = '<p style="color: red;">❌ Failed to send test alerts</p>';
+                }
+            } catch (error) {
+                resultDiv.innerHTML = '<p style="color: red;">❌ Error sending test alerts</p>';
+            }
+        };
+        
+        // Load contacts on page load
+        loadContacts();
+        // Refresh every 10 seconds
+        setInterval(loadContacts, 10000);
+    </script>
+</body>
+</html>

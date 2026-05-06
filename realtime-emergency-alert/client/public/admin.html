@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Emergency Admin Panel - Command Center</title>
+    <link rel="stylesheet" href="/css/admin.css">
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+    <div class="container admin-container">
+        <header>
+            <h1>🎛️ Emergency Command Center</h1>
+            <div class="admin-badge">ADMIN MODE</div>
+        </header>
+        
+        <div class="admin-grid">
+            <!-- Create Emergency Section -->
+            <div class="card create-card">
+                <h2>📢 Create Emergency Alert</h2>
+                <form id="emergency-form">
+                    <div class="form-group">
+                        <label>Emergency Title *</label>
+                        <input type="text" id="title" placeholder="e.g., Flash Flood Warning" required>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Description *</label>
+                        <textarea id="description" rows="3" placeholder="Detailed description of the emergency..." required></textarea>
+                    </div>
+                    
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Severity *</label>
+                            <select id="severity" required>
+                                <option value="">Select Severity</option>
+                                <option value="critical">🔴 CRITICAL - Imminent Danger</option>
+                                <option value="high">🟠 HIGH - Serious Threat</option>
+                                <option value="medium">🟡 MEDIUM - Moderate Risk</option>
+                                <option value="low">🟢 LOW - Minor Issue</option>
+                            </select>
+                        </div>
+                        
+                        <div class="form-group">
+                            <label>Location *</label>
+                            <input type="text" id="location" placeholder="City, Area, or Address" required>
+                        </div>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Coordinates (Optional)</label>
+                        <div class="form-row">
+                            <input type="text" id="latitude" placeholder="Latitude">
+                            <input type="text" id="longitude" placeholder="Longitude">
+                        </div>
+                    </div>
+                    
+                    <button type="submit" class="btn-emergency">🚨 SEND ALERT TO ALL USERS</button>
+                </form>
+            </div>
+            
+            <!-- Active Emergencies List -->
+            <div class="card active-list">
+                <h2>📋 Active Emergencies</h2>
+                <div id="emergency-list" class="emergency-list-admin">
+                    <p class="no-data">No active emergencies</p>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Emergency History -->
+        <div class="card history-card">
+            <h2>📜 Emergency History</h2>
+            <div id="history-list">
+                <p class="no-data">No resolved emergencies yet</p>
+            </div>
+        </div>
+    </div>
+    
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="/js/admin.js"></script>
+    <div class="form-group">
+    <label>Coordinates (Optional - for map)</label>
+    <div class="form-row">
+        <input type="text" id="latitude" placeholder="Latitude (e.g., 28.6139)">
+        <input type="text" id="longitude" placeholder="Longitude (e.g., 77.2090)">
+    </div>
+</div>
+</body>
+</html>
